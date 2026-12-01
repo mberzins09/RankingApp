@@ -330,7 +330,7 @@ namespace RankingApp.Core.ViewModels
             string title = string.IsNullOrWhiteSpace(ev.Competition?.Name) ? ev.Name : $"{ev.Competition.Name}({ev.Name})";
             string info = $"{dateTime} - {ev.RankingCoef} · {rankingInfo}";
             var participants = await EventResultsBuilder.BuildParticipantsAsync(_database, result.Participants, ranking, ratings,
-                marks, EventResultsBuilder.LiveTablesByPlayer(result.Nets, live));
+                marks, EventResultsBuilder.LiveTablesByPlayer(result.Nets, live, result.Participants));
 
             // Teams event: groups hold team matches (the group "players" are not real players) -
             // show Participants + a list of team matches instead of cross tables
@@ -365,7 +365,8 @@ namespace RankingApp.Core.ViewModels
             var groups = new Dictionary<string, GroupTableModel>();
             var brackets = new Dictionary<string, BracketModel>();
 
-            var nets = (result.Nets ?? []).OrderBy(n => n.Order).ToList();
+            // Losers' trees the API does not list yet (none of their games finished) are calculated from the results
+            var nets = EventResultsBuilder.CompletePlayoffs(result.Nets).OrderBy(n => n.Order).ToList();
             bool severalGroupNets = nets.Count(n => n.Groups is { Count: > 0 }) > 1;
 
             foreach (var net in nets)

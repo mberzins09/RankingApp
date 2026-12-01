@@ -8,7 +8,7 @@ namespace RankingApp.Core.Services
     /// Turns the raw competition-event-results response into ready-to-draw models:
     /// participants list, group cross tables and play-off brackets.
     /// </summary>
-    public static class EventResultsBuilder
+    public static partial class EventResultsBuilder
     {
         // ── Participants ────────────────────────────────────────────────
 
@@ -174,21 +174,67 @@ namespace RankingApp.Core.Services
 
         // ── Table numbers (ongoing event) ───────────────────────────────
 
-        /// <summary>True when some game is not finished yet - only then table numbers are worth loading.</summary>
+        /// <summary>
+        /// True when some game is not finished yet - only then table numbers are worth loading. The API lists only the
+        /// finished games of a group, so a group with fewer games than its players can play is still being played too.
+        /// </summary>
         public static bool HasOpenGames(IEnumerable<APINet>? nets) =>
-            AllGames(nets).Any(g => g.Status is not ("finished" or "cancelled" or "walkover"));
+            AllGames(nets).Any(g => g.Status is not ("finished" or "cancelled" or "walkover")) ||
+            (nets ?? []).SelectMany(n => n.Groups ?? []).Any(GroupHasMissingGames);
+
+        private static bool GroupHasMissingGames(APINetGroup group)
+        {
+            int players = group.Players?.Count ?? 0;
+            return players >= 2 && (group.Games?.Count ?? 0) < players * (players - 1) / 2;
+        }
 
         /// <summary>Player KeyName → table of the game he is playing right now (also each member of a doubles pair).</summary>
-        public static Dictionary<string, int> LiveTablesByPlayer(IEnumerable<APINet>? nets, EventLiveInfo? live)
+        public static Dictionary<string, int> LiveTablesByPlayer(IEnumerable<APINet>? nets, EventLiveInfo? live,
+            IEnumerable<APIParticipant>? participants = null)
         {
             var result = new Dictionary<string, int>();
 
             if (live == null || live.Games.Count == 0)
                 return result;
 
+            // Side key ("p:7304" / "d:12") → name keys, for live games the API does not list (group games being played)
+            var sideNames = new Dictionary<string, List<string>>();
+
+            void AddSide(string? side, IEnumerable<string> keys)
+            {
+                if (side != null && !sideNames.ContainsKey(side))
+                    sideNames[side] = keys.ToList();
+            }
+
+            foreach (var p in participants ?? [])
+                if (p.PlayerId is int id)
+                    AddSide($"p:{id}", [NameNormalizer.NormalizeKey($"{p.Name}{p.Surname}")]);
+
+            foreach (var gp in (nets ?? []).SelectMany(n => n.Groups ?? []).SelectMany(g => g.Players ?? []))
+                if (gp.Id is int id)
+                    AddSide($"p:{id}", [NameNormalizer.NormalizeKey($"{gp.Name}{gp.Surname}")]);
+
             foreach (var game in AllGames(nets))
             {
-                if (live.OpenGame(game.Id) is not { IsLive: true } info)
+                AddSide(SideKey(game.Player1, game.Player1DoublesPair), SideKeys(game.Player1, game.Player1DoublesPair));
+                AddSide(SideKey(game.Player2, game.Player2DoublesPair), SideKeys(game.Player2, game.Player2DoublesPair));
+            }
+
+            foreach (var info in live.Games.Values)
+            {
+                if (!info.IsLive || info.Table <= 0)
+                    continue;
+
+                foreach (var side in new[] { info.Side1, info.Side2 })
+                    if (side != null && sideNames.TryGetValue(side, out var keys))
+                        foreach (var key in keys.Where(k => k.Length > 0))
+                            result[key] = info.Table;
+            }
+
+            // Games the site gave no players for: matched by game id
+            foreach (var game in AllGames(nets))
+            {
+                if (live.OpenGame(game.Id) is not { IsLive: true } info || (info.Side1 != null && info.Side2 != null))
                     continue;
 
                 foreach (string key in SideKeys(game.Player1, game.Player1DoublesPair).Concat(SideKeys(game.Player2, game.Player2DoublesPair)))
@@ -213,10 +259,15 @@ namespace RankingApp.Core.Services
         /// <summary>Table of a game that is still to be played / being played; nothing for a decided game.</summary>
         private static (int? Table, bool IsLive) TableOf(APINetGame game, EventLiveInfo? live, bool decided)
         {
-            if (decided || live?.OpenGame(game.Id) is not { } info)
+            if (decided || live == null)
                 return (null, false);
 
-            return (info.Table, info.IsLive);
+            // A calculated play-off game (not in the API yet) has no real id - found by its players
+            var info = game.Id > 0
+                ? live.OpenGame(game.Id)
+                : Side1Key(game) is { } side1 && Side2Key(game) is { } side2 ? live.OpenGameBetween(null, side1, side2) : null;
+
+            return info is { } i ? (i.Table, i.IsLive) : (null, false);
         }
 
         private static string TableText(int? table, bool isLive) =>
@@ -494,7 +545,7 @@ namespace RankingApp.Core.Services
                     }
 
                     // Every game of a highlighted player is tinted - his row and his column
-                    var cell = BuildCell(games, sides[i].Key, sides[j].Key, ratings, live);
+                    var cell = BuildCell(games, group.Id, sides[i].Key, sides[j].Key, ratings, live);
                     cell.Mark = sides[i].Mark > sides[j].Mark ? sides[i].Mark : sides[j].Mark;
                     row.Cells.Add(cell);
                 }
@@ -554,14 +605,18 @@ namespace RankingApp.Core.Services
         }
 
         /// <summary>Result of the game "me" against "opponent" (side keys) as seen by "me".</summary>
-        private static GroupTableCell BuildCell(List<APINetGame> games, string me, string opponent, EventRatingChanges? ratings, EventLiveInfo? live)
+        private static GroupTableCell BuildCell(List<APINetGame> games, int groupId, string me, string opponent,
+            EventRatingChanges? ratings, EventLiveInfo? live)
         {
             var game = games.FirstOrDefault(g =>
                 (Side1Key(g) == me && Side2Key(g) == opponent) ||
                 (Side2Key(g) == me && Side1Key(g) == opponent));
 
+            // The API lists only finished group games - a game still to play / being played comes from the website
             if (game == null)
-                return new GroupTableCell();
+                return live?.OpenGameBetween(groupId, me, opponent) is { } open
+                    ? new GroupTableCell { Table = open.Table, IsLive = open.IsLive }
+                    : new GroupTableCell();
 
             bool meIsFirst = Side1Key(game) == me;
 

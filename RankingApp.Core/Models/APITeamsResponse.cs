@@ -154,6 +154,13 @@ namespace RankingApp.Core.Models
         [JsonPropertyName("use_custom_name")]
         public bool UseCustomName { get; set; }
 
+        /// <summary>Play-off: the losers of every round play on for their places (5-8, 9-16, ...).</summary>
+        [JsonPropertyName("play_for_all_places")]
+        public bool PlayForAllPlaces { get; set; }
+
+        [JsonPropertyName("play_for_third_place")]
+        public bool PlayForThirdPlace { get; set; }
+
         [JsonPropertyName("groups")]
         public List<APINetGroup>? Groups { get; set; }
 

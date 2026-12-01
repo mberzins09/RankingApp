@@ -145,6 +145,38 @@ namespace RankingApp.Tests.Services
         }
 
         [Fact]
+        public void GroupGameNotInApi_TableFoundByPlayers()
+        {
+            // The API lists only the finished group games - the game being played (1 vs 3) is known only from the website
+            var group = new APINetGroup
+            {
+                Id = 70,
+                Players =
+                [
+                    new APIGroupPlayer { Id = 1, Name = "Jānis", Surname = "Bērziņš", Position = 1 },
+                    new APIGroupPlayer { Id = 2, Name = "Anna", Surname = "Liepa", Position = 2 },
+                    new APIGroupPlayer { Id = 3, Name = "Ivo", Surname = "Ozols", Position = 3 }
+                ],
+                Games = [new APINetGame { Id = 1, Status = "finished", Player1 = P(1, "Jānis", "Bērziņš"), Player2 = P(2, "Anna", "Liepa") }]
+            };
+            var nets = new List<APINet> { new() { Groups = [group] } };
+
+            var live = new EventLiveInfo();
+            live.Games[2] = new LiveGameInfo(7, "live", 70, "p:3", "p:1");
+
+            Assert.True(EventResultsBuilder.HasOpenGames(nets));
+
+            var tables = EventResultsBuilder.LiveTablesByPlayer(nets, live);
+            Assert.Equal(7, tables["janisberzins"]);
+            Assert.Equal(7, tables["ivoozols"]);
+            Assert.False(tables.ContainsKey("annaliepa"));
+
+            var cell = EventResultsBuilder.BuildGroupTable("A", group, live: live).Rows[0].Cells[2];
+            Assert.Equal(7, cell.Table);
+            Assert.True(cell.IsLive);
+        }
+
+        [Fact]
         public void HasOpenGames_FalseWhenEverythingFinished()
         {
             var finished = new List<APINet> { new() { Groups = [new APINetGroup { Games = [new APINetGame { Status = "finished" }] }] } };

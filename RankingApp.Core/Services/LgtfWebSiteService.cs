@@ -6,8 +6,12 @@ using System.Text.RegularExpressions;
 
 namespace RankingApp.Core.Services
 {
-    /// <summary>Table number and website status of one game (status "live" = being played now).</summary>
-    public readonly record struct LiveGameInfo(int Table, string Status)
+    /// <summary>
+    /// Table number and website status of one game (status "live" = being played now). The sides are group-table keys
+    /// ("p:{player id}" / "d:{doubles pair id}") and the group id - the API lists only the finished group games, so a
+    /// game being played is found by its players instead of its id.
+    /// </summary>
+    public readonly record struct LiveGameInfo(int Table, string Status, int GroupId = 0, string? Side1 = null, string? Side2 = null)
     {
         public bool IsLive => Status is "live" or "ongoing";
         public bool IsOpen => Status is not ("finished" or "cancelled" or "walkover");
@@ -20,9 +24,28 @@ namespace RankingApp.Core.Services
 
         public Dictionary<int, LiveGameInfo> Games { get; } = [];
 
+        /// <summary>Nets whose games were read (the site returns every game of the event, whichever net is asked).</summary>
+        public HashSet<int> Nets { get; } = [];
+
         /// <summary>Table of a game that is not finished yet (null = finished / no table given).</summary>
         public LiveGameInfo? OpenGame(int gameId) =>
             Games.TryGetValue(gameId, out var g) && g.Table > 0 && g.IsOpen ? g : null;
+
+        /// <summary>
+        /// Open game with a table between two sides (either order) - for games the API does not list yet. With a group id
+        /// only that group's games, with null only play-off games (no group).
+        /// </summary>
+        public LiveGameInfo? OpenGameBetween(int? groupId, string side1, string side2)
+        {
+            foreach (var g in Games.Values)
+            {
+                if (g.GroupId == (groupId ?? 0) && g.Table > 0 && g.IsOpen &&
+                    ((g.Side1 == side1 && g.Side2 == side2) || (g.Side1 == side2 && g.Side2 == side1)))
+                    return g;
+            }
+
+            return null;
+        }
     }
 
     /// <summary>
@@ -50,6 +73,10 @@ namespace RankingApp.Core.Services
 
             foreach (int netId in netIds.Distinct())
             {
+                // One response normally holds the games of all nets - ask again only for a net still missing
+                if (info.Nets.Contains(netId))
+                    continue;
+
                 try
                 {
                     await LoadNetAsync(eventId, netId, info);
@@ -104,15 +131,27 @@ namespace RankingApp.Core.Services
                     if (!game.TryGetProperty("id", out var idElement) || !idElement.TryGetInt32(out int id))
                         continue;
 
-                    int table = game.TryGetProperty("table_nr", out var t) && t.ValueKind == JsonValueKind.Number && t.TryGetInt32(out int nr) ? nr : 0;
                     string status = game.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() ?? "" : "";
 
-                    info.Games[id] = new LiveGameInfo(table, status);
+                    info.Games[id] = new LiveGameInfo(IntOf(game, "table_nr"), status, IntOf(game, "group_id"),
+                        SideOf(game, "player1_id", "player1_doubles_pair_id"), SideOf(game, "player2_id", "player2_doubles_pair_id"));
+
+                    if (IntOf(game, "net_id") is int net and > 0)
+                        info.Nets.Add(net);
                 }
 
+                // Asked net with no games yet - do not ask for it again
+                info.Nets.Add(netId);
                 return;
             }
         }
+
+        private static int IntOf(JsonElement game, string name) =>
+            game.TryGetProperty(name, out var e) && e.ValueKind == JsonValueKind.Number && e.TryGetInt32(out int v) ? v : 0;
+
+        /// <summary>Group-table key of a side: "p:{player id}", or "d:{pair id}" for doubles; null when not drawn yet.</summary>
+        private static string? SideOf(JsonElement game, string playerField, string pairField) =>
+            IntOf(game, playerField) is int p and > 0 ? $"p:{p}" : IntOf(game, pairField) is int d and > 0 ? $"d:{d}" : null;
 
         private async Task<string?> GetVersionAsync(bool refresh)
         {
