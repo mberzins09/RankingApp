@@ -18,6 +18,13 @@ namespace RankingApp.Core.Models
         [JsonPropertyName("name")]
         public string Name { get; set; } = "";
 
+        [JsonPropertyName("arena")]
+        public APIArena? Arena { get; set; }
+
+        /// <summary>"past" or "planned".</summary>
+        [JsonPropertyName("status")]
+        public string? Status { get; set; }
+
         [JsonPropertyName("events")]
         public List<APICompetitionEvent>? Events { get; set; }
     }
@@ -36,6 +43,9 @@ namespace RankingApp.Core.Models
         [JsonPropertyName("start_date")]
         public string StartDate { get; set; } = "";
 
+        [JsonPropertyName("end_date")]
+        public string? EndDate { get; set; }
+
         [JsonPropertyName("start_time")]
         public string? StartTime { get; set; }
 
@@ -43,21 +53,92 @@ namespace RankingApp.Core.Models
         public string RankingCoef { get; set; } = "";
     }
 
-    /// <summary>One row of the calendar list: a single event with the name of its competition.</summary>
-    public class CalendarEventItem
+    public class APIArena
+    {
+        [JsonPropertyName("name")]
+        public string? Name { get; set; }
+
+        [JsonPropertyName("city")]
+        public string? City { get; set; }
+    }
+
+    // ── List rows (not API contracts) ────────────────────────────────────────
+
+    /// <summary>One event (sub-event of a competition) in the Calendar / Results list.</summary>
+    public partial class CalendarEventItem : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
     {
         public int EventId { get; set; }
+
+        /// <summary>The app player (gold) / a friend (blue) takes part in this event.</summary>
+        [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+        [CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(IsMe), nameof(IsFriend))]
+        private PlayerMark mark;
+
+        public bool IsMe => Mark == PlayerMark.Me;
+        public bool IsFriend => Mark == PlayerMark.Friend;
+
+        public int CompetitionId { get; set; }
         public string CompetitionName { get; set; } = "";
         public string EventName { get; set; } = "";
         public string StartDate { get; set; } = "";
         public string StartTime { get; set; } = "";
         public string RankingCoef { get; set; } = "";
+        public string City { get; set; } = "";
 
-        /// <summary>"Competition((event name))" - as in the list design.</summary>
+        /// <summary>Set for multi-day teams events: results are loaded for this playing date only.</summary>
+        public string PlayingDate { get; set; } = "";
+
+        /// <summary>"Competition((event name))".</summary>
         public string Title => $"{CompetitionName}({EventName})";
 
-        /// <summary>"date - coefficient".</summary>
-        public string Subtitle => $"{StartDate} - {RankingCoef}";
+        /// <summary>"date time - coefficient".</summary>
+        public string Subtitle => string.IsNullOrWhiteSpace(StartTime)
+            ? $"{StartDate} - {RankingCoef}"
+            : $"{StartDate} {StartTime} - {RankingCoef}";
+    }
+
+    /// <summary>
+    /// A competition in the Calendar / Results list. Tapping it shows / hides its events,
+    /// which are inserted into the same list right below it.
+    /// </summary>
+    public partial class CompetitionGroupItem : CommunityToolkit.Mvvm.ComponentModel.ObservableObject, IExpandableRow
+    {
+        public int CompetitionId { get; set; }
+        public string Name { get; set; } = "";
+        public string City { get; set; } = "";
+        public string FirstDate { get; set; } = "";
+        public string LastDate { get; set; } = "";
+        public List<CalendarEventItem> Events { get; set; } = [];
+
+        [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+        [CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(Chevron))]
+        private bool isExpanded;
+
+        /// <summary>Strongest mark of its events: the app player (gold) / a friend (blue) plays in this competition.</summary>
+        [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+        [CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(IsMe), nameof(IsFriend))]
+        private PlayerMark mark;
+
+        public bool IsMe => Mark == PlayerMark.Me;
+        public bool IsFriend => Mark == PlayerMark.Friend;
+
+        /// <summary>Results list: a competition with a single event opens that event directly (no dropdown).</summary>
+        public bool OpensDirectly { get; set; }
+
+        public string Chevron => OpensDirectly ? "›" : IsExpanded ? "▴" : "▾";
+
+        public IEnumerable<object> ChildRows => Events;
+
+        /// <summary>"2026-11-21 – 2026-11-22 · Ķekava · 11 events".</summary>
+        public string Subtitle
+        {
+            get
+            {
+                string dates = string.IsNullOrEmpty(LastDate) || LastDate == FirstDate ? FirstDate : $"{FirstDate} – {LastDate}";
+                string events = Events.Count == 1 ? "1 event" : $"{Events.Count} events";
+                return string.IsNullOrWhiteSpace(City) ? $"{dates} · {events}" : $"{dates} · {City} · {events}";
+            }
+        }
     }
 
     /// <summary>One numbered row of the participants list on the event page.</summary>
@@ -69,7 +150,36 @@ namespace RankingApp.Core.Models
         public int Age { get; set; }
         public int PointsWithBonus { get; set; }
 
-        /// <summary>"Name Surname(age)".</summary>
-        public string Display => Age > 0 ? $"{Name} {Surname}({Age})" : $"{Name} {Surname}";
+        /// <summary>Ranking points without bonus - the rating change is calculated from these.</summary>
+        public int Points { get; set; }
+
+        /// <summary>Sum of the rating changes of all this player's games in the event. Null = not calculated (Calendar).</summary>
+        public int? RatingChange { get; set; }
+
+        /// <summary>Doubles: "Pavāre Laura / Bokāne Kate" (Name / Surname are empty then).</summary>
+        public string PairName { get; set; } = "";
+
+        /// <summary>"Name Surname(age)", or the pair name for doubles.</summary>
+        public string Display => PairName.Length > 0 ? PairName : Age > 0 ? $"{Name} {Surname}({Age})" : $"{Name} {Surname}";
+
+        /// <summary>Highlight in the results: the app player or a friend.</summary>
+        public PlayerMark Mark { get; set; }
+        public bool IsMe => Mark == PlayerMark.Me;
+        public bool IsFriend => Mark == PlayerMark.Friend;
+
+        /// <summary>"T5" while the player is playing at table 5 right now (results of an ongoing event).</summary>
+        public string TableText { get; set; } = "";
+        public bool HasTable => TableText.Length > 0;
+
+        public bool HasRatingChange => RatingChange.HasValue;
+        public string RatingChangeText => RatingFormat.Change(RatingChange ?? 0);
+        public bool IsRatingPositive => RatingChange > 0;
+        public bool IsRatingNegative => RatingChange < 0;
+    }
+
+    public static class RatingFormat
+    {
+        /// <summary>"+5", "-3", "0".</summary>
+        public static string Change(int value) => value > 0 ? $"+{value}" : value.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 }

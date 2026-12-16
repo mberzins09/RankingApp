@@ -8,15 +8,21 @@ namespace RankingApp.Core.ViewModels
 {
     /// <summary>
     /// One event of the calendar: name, date / time / coefficient and registered participants,
-    /// numbered by ranking points (points are taken from the PlayerDB ranking list, 0 if not found).
+    /// numbered by the ranking of the current month (PlayerDB if it holds that month, otherwise downloaded; 0 if not found).
     /// </summary>
-    public partial class CalendarEventViewModel(TournamentService tournamentService, IDatabaseService database) : BaseViewModel, IQueryAttributable
+    public partial class CalendarEventViewModel(TournamentService tournamentService, IDatabaseService database, MonthRankingService rankingService,
+        FriendService friendService) : BaseViewModel, IQueryAttributable
     {
         private readonly TournamentService _tournamentService = tournamentService;
         private readonly IDatabaseService _database = database;
+        private readonly MonthRankingService _rankingService = rankingService;
+        private readonly FriendService _friends = friendService;
 
         private int _eventId;
         private int _loadedEventId;
+
+        // Friends / app player version the shown highlights were built with
+        private int _loadedMarksVersion = -1;
         private int _loadVersion;
 
         [ObservableProperty]
@@ -48,7 +54,7 @@ namespace RankingApp.Core.ViewModels
                 return;
 
             // Same event as before (e.g. coming back from another page) - keep what is shown
-            if (_eventId == _loadedEventId && Participants.Count > 0)
+            if (_eventId == _loadedEventId && Participants.Count > 0 && _loadedMarksVersion == _friends.Version)
                 return;
 
             int version = ++_loadVersion;
@@ -83,42 +89,24 @@ namespace RankingApp.Core.ViewModels
                 string dateTime = string.IsNullOrWhiteSpace(ev.StartTime) ? ev.StartDate : $"{ev.StartDate} {ev.StartTime}";
                 Info = $"{dateTime} - {ev.RankingCoef}";
 
-                var items = new List<CalendarParticipantItem>();
+                // Future events: the current ranking (system month, or the previous one if not published yet)
+                var now = DateTime.Now;
+                var ranking = await _rankingService.GetAsync(now.Year, now.Month);
 
-                foreach (var p in result.Participants ?? [])
-                {
-                    // Same key as everywhere in the app: normalized name + surname
-                    string key = NameNormalizer.NormalizeKey($"{p.Name}{p.Surname}");
-                    var dbPlayer = string.IsNullOrEmpty(key) ? null : await _database.GetPlayerByKeyAsync(key);
+                // App player (gold) and friends (blue) are highlighted
+                int marksVersion = _friends.Version;
+                var marks = await _friends.GetMarksAsync();
 
-                    // Birth date from the event is the most exact; ranking list is the fallback
-                    string? birth = !string.IsNullOrWhiteSpace(p.BirthDate) ? p.BirthDate : dbPlayer?.BirthDate;
-
-                    items.Add(new CalendarParticipantItem
-                    {
-                        Name = p.Name,
-                        Surname = p.Surname,
-                        Age = string.IsNullOrWhiteSpace(birth) ? 0 : AgeCalculator.Calculate(birth),
-                        PointsWithBonus = dbPlayer?.PointsWithBonus ?? 0
-                    });
-                }
+                var sorted = await EventResultsBuilder.BuildParticipantsAsync(_database, result.Participants, ranking, marks: marks);
 
                 if (version != _loadVersion)
                     return;
 
-                var sorted = items
-                    .OrderByDescending(i => i.PointsWithBonus)
-                    .ThenBy(i => i.Surname)
-                    .ThenBy(i => i.Name)
-                    .ToList();
-
-                for (int i = 0; i < sorted.Count; i++)
-                {
-                    sorted[i].Position = i + 1;
-                    Participants.Add(sorted[i]);
-                }
+                foreach (var item in sorted)
+                    Participants.Add(item);
 
                 _loadedEventId = eventId;
+                _loadedMarksVersion = marksVersion;
                 ParticipantsHeader = $"Participants ({sorted.Count})";
                 StatusText = sorted.Count == 0 ? "No participants registered yet." : "";
             }

@@ -25,10 +25,20 @@ namespace RankingApp.Core.Models
         public string StartDate { get; set; } = "";
 
         [JsonPropertyName("end_date")]
-        public string EndDate { get; set; } = "";
+        public string? EndDate { get; set; }
+
+        /// <summary>Playing date of this instance (season events are listed once per playing date).</summary>
+        [JsonPropertyName("effective_date")]
+        public string? EffectiveDate { get; set; }
+
+        [JsonPropertyName("start_time")]
+        public string? StartTime { get; set; }
 
         [JsonPropertyName("ranking_coef")]
         public string RankingCoef { get; set; } = "0";
+
+        [JsonPropertyName("arena")]
+        public APIArena? Arena { get; set; }
 
         [JsonPropertyName("is_season_ranking_instance")]
         public bool IsSeasonRankingInstance { get; set; }
@@ -39,6 +49,9 @@ namespace RankingApp.Core.Models
 
     public class APICompetitionInfo
     {
+        [JsonPropertyName("id")]
+        public int Id { get; set; }
+
         [JsonPropertyName("name")]
         public string Name { get; set; } = "";
 
@@ -80,6 +93,9 @@ namespace RankingApp.Core.Models
         [JsonPropertyName("ranking_coef")]
         public string RankingCoef { get; set; } = "0";
 
+        [JsonPropertyName("type")]
+        public string? Type { get; set; }
+
         [JsonPropertyName("competition")]
         public APICompetitionInfo? Competition { get; set; }
     }
@@ -89,14 +105,23 @@ namespace RankingApp.Core.Models
         [JsonPropertyName("id")]
         public int Id { get; set; }
 
+        /// <summary>Null for doubles pairs.</summary>
         [JsonPropertyName("player_id")]
-        public int PlayerId { get; set; }
+        public int? PlayerId { get; set; }
 
         [JsonPropertyName("name")]
-        public string Name { get; set; } = "";
+        public string? Name { get; set; }
 
         [JsonPropertyName("surname")]
-        public string Surname { get; set; } = "";
+        public string? Surname { get; set; }
+
+        /// <summary>"player" or "doubles_pair".</summary>
+        [JsonPropertyName("type")]
+        public string? Type { get; set; }
+
+        /// <summary>Doubles events: the pair, e.g. { "id": 4618, "name": "Pavāre Laura / Bokāne Kate" } (surname first).</summary>
+        [JsonPropertyName("doubles_pair")]
+        public APIDoublesPair? DoublesPair { get; set; }
 
         [JsonPropertyName("birth_date")]
         public string? BirthDate { get; set; }
@@ -129,6 +154,13 @@ namespace RankingApp.Core.Models
         [JsonPropertyName("use_custom_name")]
         public bool UseCustomName { get; set; }
 
+        /// <summary>Play-off: the losers of every round play on for their places (5-8, 9-16, ...).</summary>
+        [JsonPropertyName("play_for_all_places")]
+        public bool PlayForAllPlaces { get; set; }
+
+        [JsonPropertyName("play_for_third_place")]
+        public bool PlayForThirdPlace { get; set; }
+
         [JsonPropertyName("groups")]
         public List<APINetGroup>? Groups { get; set; }
 
@@ -157,16 +189,17 @@ namespace RankingApp.Core.Models
         public List<APINetGame>? Games { get; set; }
     }
 
+    /// <summary>A group row. In doubles events id / name / surname are null - the pairs are only in the games.</summary>
     public class APIGroupPlayer
     {
         [JsonPropertyName("id")]
-        public int Id { get; set; }
+        public int? Id { get; set; }
 
         [JsonPropertyName("name")]
-        public string Name { get; set; } = "";
+        public string? Name { get; set; }
 
         [JsonPropertyName("surname")]
-        public string Surname { get; set; } = "";
+        public string? Surname { get; set; }
 
         [JsonPropertyName("position")]
         public int Position { get; set; }
@@ -236,6 +269,16 @@ namespace RankingApp.Core.Models
         public APIGamePlayer? Winner { get; set; }
 
         /// <summary>Doubles only, e.g. { "id": 1704, "name": "Nikolajs Golubevs / Anrijs Bergs" }</summary>
+        /// <summary>Teams events: the two teams of a team match.</summary>
+        [JsonPropertyName("player1_team")]
+        public APITeamRef? Player1Team { get; set; }
+
+        [JsonPropertyName("player2_team")]
+        public APITeamRef? Player2Team { get; set; }
+
+        [JsonPropertyName("round_nr")]
+        public int? RoundNr { get; set; }
+
         [JsonPropertyName("player1_doubles_pair")]
         public APIDoublesPair? Player1DoublesPair { get; set; }
 
@@ -260,6 +303,15 @@ namespace RankingApp.Core.Models
 
         [JsonPropertyName("games")]
         public List<APINetGame>? Games { get; set; }
+    }
+
+    public class APITeamRef
+    {
+        [JsonPropertyName("id")]
+        public int Id { get; set; }
+
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = "";
     }
 
     public class APIDoublesPair
