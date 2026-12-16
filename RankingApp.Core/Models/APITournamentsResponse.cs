@@ -22,7 +22,9 @@ namespace RankingApp.Core.Models
         [JsonPropertyName("event_name")]
         public string EventName { get; set; }
 
+        // API sends a number (0.5) for normal events and a string ("1.00") for season events
         [JsonPropertyName("coefficient")]
+        [JsonConverter(typeof(FlexibleStringConverter))]
         public string Coefficient { get; set; }
 
         [JsonPropertyName("is_season")]

@@ -130,38 +130,13 @@ namespace RankingApp.Core.Services
         }
 
         /// <summary>
-        /// When two players meet in a group stage and land in the same group again in a later group stage,
-        /// they do not play again - the API shows the earlier result in the new group too. Such a copy has
-        /// no started_at / ended_at. So for every pair with several group games, games without timestamps
-        /// are dropped - but only if at least one of the pair's games has timestamps (old, manually entered
-        /// events and nested teams games have no timestamps at all and are kept as they are).
+        /// Drops group games that are only copies of an earlier group stage result (see <see cref="CarriedOverGames"/>).
         /// </summary>
         public static List<APIGame> RemoveCarriedOverGroupGames(List<APIGame> games)
         {
-            static bool HasTime(APIGame g) =>
-                !string.IsNullOrEmpty(g.StartedAt) || !string.IsNullOrEmpty(g.EndedAt);
+            var carried = CarriedOverGames.FromGames(games);
 
-            static string PlayerKey(APIGamePlayer? p) =>
-                p == null ? "" : p.Id > 0 ? p.Id.ToString() : NameNormalizer.NormalizeKey($"{p.Name}{p.Surname}");
-
-            static string PairKey(APIGame g)
-            {
-                string a = PlayerKey(g.Player1), b = PlayerKey(g.Player2);
-                return string.CompareOrdinal(a, b) < 0 ? $"{a}|{b}" : $"{b}|{a}";
-            }
-
-            var drop = new HashSet<APIGame>();
-
-            foreach (var pair in games.Where(g => g.GroupId != null).GroupBy(PairKey))
-            {
-                if (pair.Count() < 2 || !pair.Any(HasTime))
-                    continue;
-
-                foreach (var copy in pair.Where(g => !HasTime(g)))
-                    drop.Add(copy);
-            }
-
-            return games.Where(g => !drop.Contains(g)).ToList();
+            return games.Where(g => !carried.Contains(g.Id)).ToList();
         }
 
 

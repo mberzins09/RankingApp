@@ -120,10 +120,13 @@ namespace RankingApp.Core.Services
         /// Rating change of both players of every finished singles game of the event, calculated with
         /// <see cref="RatingCalculator"/> from the month ranking Points (not PointsWithBonus).
         /// A player without gender (not in the ranking) → 0 for both players of that game.
+        /// Not rated (no entry in <see cref="EventRatingChanges.ByGame"/>): walkovers and group games carried over
+        /// from an earlier group stage - those were already rated where they were played.
         /// </summary>
         public static EventRatingChanges CalculateRatingChanges(IEnumerable<APINet>? nets, MonthRanking ranking, string coefficient)
         {
             var result = new EventRatingChanges();
+            var carriedOver = CarriedOverGames.FromNets(nets);
 
             var games = AllGames(nets)
                 .Where(g => g.Player1 != null && g.Player2 != null)
@@ -135,6 +138,9 @@ namespace RankingApp.Core.Services
                 int winner = WinnerOf(game);
                 if (winner == 0)
                     continue;   // not played yet
+
+                if (carriedOver.Contains(game.Id) || CarriedOverGames.IsWalkover(game.Status, game.Player1Score, game.Player2Score))
+                    continue;
 
                 var p1 = ranking.Find(game.Player1!.Name, game.Player1.Surname);
                 var p2 = ranking.Find(game.Player2!.Name, game.Player2.Surname);
@@ -491,8 +497,10 @@ namespace RankingApp.Core.Services
 
         // ── Group table ─────────────────────────────────────────────────
 
+        /// <param name="carriedOver">Ids of games carried over from an earlier group stage
+        /// (<see cref="CarriedOverGames.FromNets"/>) - their score is shown with "*".</param>
         public static GroupTableModel BuildGroupTable(string title, APINetGroup group, EventRatingChanges? ratings = null,
-            PlayerMarks? marks = null, EventLiveInfo? live = null)
+            PlayerMarks? marks = null, EventLiveInfo? live = null, IReadOnlySet<int>? carriedOver = null)
         {
             marks ??= PlayerMarks.Empty;
 
@@ -545,7 +553,7 @@ namespace RankingApp.Core.Services
                     }
 
                     // Every game of a highlighted player is tinted - his row and his column
-                    var cell = BuildCell(games, group.Id, sides[i].Key, sides[j].Key, ratings, live);
+                    var cell = BuildCell(games, group.Id, sides[i].Key, sides[j].Key, ratings, live, carriedOver);
                     cell.Mark = sides[i].Mark > sides[j].Mark ? sides[i].Mark : sides[j].Mark;
                     row.Cells.Add(cell);
                 }
@@ -606,7 +614,7 @@ namespace RankingApp.Core.Services
 
         /// <summary>Result of the game "me" against "opponent" (side keys) as seen by "me".</summary>
         private static GroupTableCell BuildCell(List<APINetGame> games, int groupId, string me, string opponent,
-            EventRatingChanges? ratings, EventLiveInfo? live)
+            EventRatingChanges? ratings, EventLiveInfo? live, IReadOnlySet<int>? carriedOver)
         {
             var game = games.FirstOrDefault(g =>
                 (Side1Key(g) == me && Side2Key(g) == opponent) ||
@@ -639,11 +647,14 @@ namespace RankingApp.Core.Services
             if (ratings != null && ratings.ByGame.TryGetValue(game.Id, out var change))
                 ratingChange = meIsFirst ? change.Player1 : change.Player2;
 
+            bool isCarriedOver = carriedOver?.Contains(game.Id) == true;
+
             return new GroupTableCell
             {
                 Outcome = outcome,
                 Points = myPoints?.ToString() ?? "",
-                Score = $"{myScore}:{oppScore}",
+                Score = isCarriedOver ? $"{myScore}:{oppScore}*" : $"{myScore}:{oppScore}",
+                IsCarriedOver = isCarriedOver,
                 RatingChange = ratingChange,
                 Table = table,
                 IsLive = isLive

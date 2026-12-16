@@ -368,6 +368,7 @@ namespace RankingApp.Core.ViewModels
             // Losers' trees the API does not list yet (none of their games finished) are calculated from the results
             var nets = EventResultsBuilder.CompletePlayoffs(result.Nets).OrderBy(n => n.Order).ToList();
             bool severalGroupNets = nets.Count(n => n.Groups is { Count: > 0 }) > 1;
+            var carriedOver = CarriedOverGames.FromNets(result.Nets);
 
             foreach (var net in nets)
             {
@@ -376,7 +377,7 @@ namespace RankingApp.Core.ViewModels
                     string key = EventResultsBuilder.GroupKey(net, group);
                     string groupTitle = EventResultsBuilder.GroupTitle(net, group, severalGroupNets);
 
-                    groups[key] = EventResultsBuilder.BuildGroupTable(groupTitle, group, ratings, marks, live);
+                    groups[key] = EventResultsBuilder.BuildGroupTable(groupTitle, group, ratings, marks, live, carriedOver);
                     options.Add(new ResultViewOption { Key = key, Title = groupTitle, Kind = ResultViewKind.Group });
                 }
 

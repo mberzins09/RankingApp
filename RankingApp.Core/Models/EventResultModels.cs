@@ -37,6 +37,9 @@ namespace RankingApp.Core.Models
         public string Points { get; set; } = "";
         public string Score { get; set; } = "";
 
+        /// <summary>Result carried over from an earlier group stage ("0:3*") - not a new game, not rated again.</summary>
+        public bool IsCarriedOver { get; set; }
+
         /// <summary>Ranking change of the row player in this game (null = no ranking data).</summary>
         public int? RatingChange { get; set; }
 
